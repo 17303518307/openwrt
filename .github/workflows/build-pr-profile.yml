@@ -1,4 +1,4 @@
-name: Build F2355V10 Full (LuCI + PON)
+name: Build F2355V10 Full (LuCI + SSH)
 
 on:
   workflow_dispatch:
@@ -12,9 +12,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    concurrency:
-      group: build-f2355v10
-      cancel-in-progress: true
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,54 +21,64 @@ jobs:
       - name: Install build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libncurses5-dev gawk git subversion \
-            libssl-dev gettext zlib1g-dev swig unzip time rsync file cpio python3
+          sudo apt-get install -y build-essential libncurses5-dev gawk git subversion libssl-dev gettext zlib1g-dev swig unzip time rsync file cpio python3
 
-      - name: Update and install feeds (critical for LuCI + PON userspace)
+      - name: Update and install feeds (luci + packages)
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          echo "=== feeds installed ==="
-          ls feeds/luci/applications/ | grep -i luci-base || true
-          find feeds -maxdepth 3 -type d -name 'luci-app-pon' -o -name 'airoha-ponctl' -o -name 'airoha-pon-daemons' | head
+          echo "=== luci feed check ==="
+          ls feeds/luci/applications/ | grep -E 'luci-base|luci-mod-admin' | head
+          ls feeds/luci/themes/ | grep bootstrap | head
 
-      - name: Configure full firmware with LuCI + PON
+      - name: Configure full firmware with LuCI + SSH
         run: |
           make defconfig
-          cat >> .config <<'EOF'
-CONFIG_TARGET_zx279131=y
-CONFIG_TARGET_zx279131_generic=y
-CONFIG_TARGET_zx279131_generic_DEVICE_zte_f2355v10=y
-CONFIG_PACKAGE_luci=y
-CONFIG_PACKAGE_luci-base=y
-CONFIG_PACKAGE_uhttpd=y
-CONFIG_PACKAGE_uhttpd-mod-ubus=y
-CONFIG_PACKAGE_luci-app-pon=y
-CONFIG_PACKAGE_airoha-ponctl=y
-CONFIG_PACKAGE_airoha-pond=y
-CONFIG_PACKAGE_luci-app-firewall=y
-CONFIG_PACKAGE_luci-theme-bootstrap=y
-CONFIG_PACKAGE_dropbear=y
-EOF
+          echo "CONFIG_TARGET_zx279131=y" >> .config
+          echo "CONFIG_TARGET_zx279131_generic=y" >> .config
+          echo "CONFIG_TARGET_zx279131_generic_DEVICE_zte_f2355v10=y" >> .config
+          echo "CONFIG_PACKAGE_luci=y" >> .config
+          echo "CONFIG_PACKAGE_luci-base=y" >> .config
+          echo "CONFIG_PACKAGE_uhttpd=y" >> .config
+          echo "CONFIG_PACKAGE_uhttpd-mod-ubus=y" >> .config
+          echo "CONFIG_PACKAGE_luci-mod-admin-full=y" >> .config
+          echo "CONFIG_PACKAGE_luci-mod-status=y" >> .config
+          echo "CONFIG_PACKAGE_luci-mod-network=y" >> .config
+          echo "CONFIG_PACKAGE_luci-app-firewall=y" >> .config
+          echo "CONFIG_PACKAGE_luci-theme-bootstrap=y" >> .config
+          echo "CONFIG_PACKAGE_rpcd=y" >> .config
+          echo "CONFIG_PACKAGE_rpcd-mod-uci=y" >> .config
+          echo "CONFIG_PACKAGE_rpcd-mod-file=y" >> .config
+          echo "CONFIG_PACKAGE_rpcd-mod-iwinfo=y" >> .config
+          echo "CONFIG_PACKAGE_dropbear=y" >> .config
+          echo "CONFIG_PACKAGE_kmod-zx279131-xpon=y" >> .config
+          echo "CONFIG_PACKAGE_firewall4=y" >> .config
+          echo "CONFIG_PACKAGE_dnsmasq=y" >> .config
+          echo "CONFIG_PACKAGE_nftables-json=y" >> .config
           make defconfig
           echo "=== selected packages check ==="
-          grep -E 'CONFIG_PACKAGE_(luci|uhttpd|airoha|luci-app-pon)' .config | head -30
+          grep -E 'CONFIG_PACKAGE_(luci|uhttpd|rpcd|dropbear|kmod-zx279131)' .config | head -40
 
       - name: Build
         run: make -j$(nproc) BUILD_LOG=1
 
-      - name: Verify built packages in manifest
+      - name: Verify LuCI + SSH in manifest (FAIL if missing)
         run: |
-          echo "=== manifest ==="
-          cat bin/targets/zx279131/generic/*manifest 2>/dev/null | grep -iE 'luci|uhttpd|airoha|ponctl|pond' || echo "WARNING: PON/LuCI packages MISSING from manifest"
-          test -f bin/targets/zx279131/generic/*initramfs-uImage.itb
+          MF=$(ls bin/targets/zx279131/generic/*manifest 2>/dev/null | head -1)
+          echo "=== manifest: $MF ==="
+          cat "$MF" | grep -iE 'luci|uhttpd|rpcd|dropbear' || true
+          echo "=== VERIFY ==="
+          for p in uhttpd luci-base luci-mod-admin-full rpcd dropbear; do
+            grep -q "^$p " "$MF" || { echo "FATAL: $p MISSING from manifest"; exit 1; }
+          done
+          echo "ALL_REQUIRED_PACKAGES_PRESENT"
+          ls -l bin/targets/zx279131/generic/*initramfs-uImage.itb bin/targets/zx279131/generic/*factory-ubi.bin
 
       - name: Create artifact archive
-        run: |
-          cd bin && tar -czf ../build-full-artifacts.tar.gz targets/ && cd ..
+        run: cd bin && tar -czf ../build-full-artifacts.tar.gz targets/ && cd ..
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: build-full-f2355v10-luci-pon
+          name: build-full-f2355v10-luci-ssh
           path: build-full-artifacts.tar.gz
