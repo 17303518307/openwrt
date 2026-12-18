@@ -38,6 +38,8 @@ jobs:
       - name: Configure FULL firmware (OpenWrt + PON + LuCI + Router)
         run: |
           make defconfig
+          sed -i 's/^CONFIG_TARGET_zx279131_generic_DEVICE_zte_f7610u=y$/# CONFIG_TARGET_zx279131_generic_DEVICE_zte_f7610u is not set/' .config
+          sed -i 's/^CONFIG_TARGET_zx279131_generic_DEVICE_zte_f7610m0=y$/# CONFIG_TARGET_zx279131_generic_DEVICE_zte_f7610m0 is not set/' .config
           echo "CONFIG_TARGET_zx279131=y" >> .config
           echo "CONFIG_TARGET_zx279131_generic=y" >> .config
           echo "CONFIG_TARGET_zx279131_generic_DEVICE_zte_f2355v10=y" >> .config
@@ -85,7 +87,15 @@ jobs:
             grep -q "^$p " "$MF" || { echo "FATAL: $p MISSING from manifest"; exit 1; }
           done
           echo "ALL_REQUIRED_PACKAGES_PRESENT (LuCI + SSH + PON full stack)"
-          ls -l bin/targets/zx279131/generic/*initramfs-uImage.itb bin/targets/zx279131/generic/*factory-ubi.bin
+          echo "--- HARD VERIFY F2355V10 IMAGE NAMES ---"
+          for f in openwrt-zx279131-generic-zte_f2355v10-initramfs-uImage.itb openwrt-zx279131-generic-zte_f2355v10-squashfs-factory-ubi.bin openwrt-zx279131-generic-zte_f2355v10-squashfs-sysupgrade.bin; do
+            test -f "bin/targets/zx279131/generic/$f" || { echo "FATAL: $f MISSING"; exit 1; }
+          done
+          if ls bin/targets/zx279131/generic/*zte_f7610u* >/dev/null 2>&1; then
+            echo "FATAL: wrong F7610U artifact present"; exit 1
+          fi
+          echo "F2355V10_ARTIFACTS_PRESENT"
+          ls -l bin/targets/zx279131/generic/*zte_f2355v10*
 
       - name: Create artifact archive
         run: cd bin && tar -czf ../build-full-artifacts.tar.gz targets/ && cd ..
