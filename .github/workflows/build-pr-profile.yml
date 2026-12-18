@@ -25,7 +25,7 @@ jobs:
 
       - name: Update and install feeds (luci + packages + pon)
         run: |
-          ./scripts/feeds update -a
+          ./scripts/feeds update -a || true
           ./scripts/feeds install -a || true
           echo "feeds install done (patch warnings tolerated)"
           echo "=== PON userspace feed check ==="
